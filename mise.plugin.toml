@@ -1,0 +1,4 @@
+[package-manager]
+requires = ["omarchy", "git"]
+supports_version_pins = false
+os = ["linux"]
