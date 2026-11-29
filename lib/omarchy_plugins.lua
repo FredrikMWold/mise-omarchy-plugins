@@ -37,10 +37,55 @@ done
     for line in output:gmatch("[^\n]+") do
         local id, url, rev = line:match("^([^\t]+)\t([^\t]+)\t([^\t]*)$")
         if id then
-            plugins[M.key(url)] = { id = id, version = rev ~= "" and rev or nil }
+            plugins[M.key(url)] = { id = id, url = url, version = rev ~= "" and rev or nil }
         end
     end
     return plugins
+end
+
+-- Returns the ids of the given installed plugins whose origin's default branch
+-- has commits the checkout lacks, mapped to that branch's short commit. Lookups
+-- are cached for 15 minutes; a plugin whose origin can't be reached counts as current.
+function M.outdated(plugins)
+    local lines = {}
+    for _, plugin in ipairs(plugins) do
+        table.insert(lines, plugin.id .. "\t" .. plugin.url)
+    end
+    if #lines == 0 then
+        return {}
+    end
+    local output = cmd.exec([[
+cache="${XDG_CACHE_HOME:-$HOME/.cache}/mise-omarchy-plugins"
+mkdir -p "$cache"
+tab=$(printf '\t')
+printf '%s\n' "$PLUGINS" | {
+  while IFS="$tab" read -r id url; do
+    case "$url" in -*|"") continue ;; esac
+    (
+      file="$cache/$(printf '%s' "$url" | sha256sum | cut -c1-32)"
+      if [ -z "$(find "$file" -mmin -15 2>/dev/null)" ]; then
+        sha=$(GIT_TERMINAL_PROMPT=0 timeout 10 git ls-remote "$url" HEAD 2>/dev/null | cut -f1)
+        if [ -n "$sha" ]; then
+          printf '%s\n' "$sha" >"$file.$$" && mv "$file.$$" "$file"
+        fi
+      fi
+      [ -s "$file" ] || exit 0
+      read -r sha <"$file"
+      git -C "$HOME/.config/omarchy/plugins/$id" merge-base --is-ancestor "$sha" HEAD 2>/dev/null ||
+        printf '%s\t%.7s\n' "$id" "$sha"
+    ) &
+  done
+  wait
+}
+]], { env = { PLUGINS = table.concat(lines, "\n") } })
+    local outdated = {}
+    for line in output:gmatch("[^\n]+") do
+        local id, sha = line:match("^([^\t]+)\t(.+)$")
+        if id then
+            outdated[id] = sha
+        end
+    end
+    return outdated
 end
 
 function M.require_id(installed, pkg)
