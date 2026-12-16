@@ -46,46 +46,55 @@ end
 -- Returns the ids of the given installed plugins whose origin's default branch
 -- has commits the checkout lacks, mapped to that branch's short commit. Lookups
 -- are cached for 15 minutes; a plugin whose origin can't be reached counts as current.
-function M.outdated(plugins)
+-- Fresh checks bypass the cache and return unreachable ids separately.
+function M.outdated(plugins, fresh)
     local lines = {}
+    local unavailable = {}
     for _, plugin in ipairs(plugins) do
         table.insert(lines, plugin.id .. "\t" .. plugin.url)
+        if fresh then unavailable[plugin.id] = true end
     end
     if #lines == 0 then
-        return {}
+        return {}, unavailable
     end
     local output = cmd.exec([[
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/mise-omarchy-plugins"
-mkdir -p "$cache"
+[ -n "$FRESH" ] || mkdir -p "$cache"
 tab=$(printf '\t')
 printf '%s\n' "$PLUGINS" | {
   while IFS="$tab" read -r id url; do
     case "$url" in -*|"") continue ;; esac
     (
       file="$cache/$(printf '%s' "$url" | sha256sum | cut -c1-32)"
-      if [ -z "$(find "$file" -mmin -15 2>/dev/null)" ]; then
+      if [ -n "$FRESH" ] || [ -z "$(find "$file" -mmin -15 2>/dev/null)" ]; then
         sha=$(GIT_TERMINAL_PROMPT=0 timeout 10 git ls-remote "$url" HEAD 2>/dev/null | cut -f1)
-        if [ -n "$sha" ]; then
+        if [ -z "$FRESH" ] && [ -n "$sha" ]; then
           printf '%s\n' "$sha" >"$file.$$" && mv "$file.$$" "$file"
         fi
       fi
-      [ -s "$file" ] || exit 0
-      read -r sha <"$file"
-      git -C "$HOME/.config/omarchy/plugins/$id" merge-base --is-ancestor "$sha" HEAD 2>/dev/null ||
-        printf '%s\t%.7s\n' "$id" "$sha"
+      if [ -z "$FRESH" ]; then
+        [ -s "$file" ] || exit 0
+        read -r sha <"$file"
+      fi
+      [ -n "$sha" ] || exit 0
+      if git -C "$HOME/.config/omarchy/plugins/$id" merge-base --is-ancestor "$sha" HEAD 2>/dev/null; then
+        sha=current
+      fi
+      printf '%s\t%.7s\n' "$id" "$sha"
     ) &
   done
   wait
 }
-]], { env = { PLUGINS = table.concat(lines, "\n") } })
+]], { env = { PLUGINS = table.concat(lines, "\n"), FRESH = fresh and "1" or "" } })
     local outdated = {}
     for line in output:gmatch("[^\n]+") do
         local id, sha = line:match("^([^\t]+)\t(.+)$")
         if id then
-            outdated[id] = sha
+            unavailable[id] = nil
+            if sha ~= "current" then outdated[id] = sha end
         end
     end
-    return outdated
+    return outdated, unavailable
 end
 
 function M.require_id(installed, pkg)
@@ -93,7 +102,7 @@ function M.require_id(installed, pkg)
     if not plugin then
         error("Omarchy plugin " .. pkg.name .. " is not installed")
     end
-    return plugin.id
+    return plugin.id, plugin
 end
 
 return M

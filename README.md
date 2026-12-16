@@ -25,3 +25,6 @@ mise only knows installed and missing packages, so a plugin whose origin's defau
 commits the checkout lacks is reported as missing, and a plain `mise bootstrap` updates it.
 Remote lookups run in parallel, time out after 10 seconds, and are cached for 15 minutes in
 `$XDG_CACHE_HOME/mise-omarchy-plugins`; an unreachable origin counts as up to date.
+
+`upgrade --dry-run` bypasses the cache and warns about unreachable origins. A checkout
+that already contains the remote HEAD, including one with extra local commits, is up to date.
