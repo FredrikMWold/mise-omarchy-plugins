@@ -19,6 +19,10 @@ omarchy-plugin = "https://github.com/FredrikMWold/mise-omarchy-plugins"
 | `mise bootstrap packages upgrade` | `omarchy plugin update <id> --yes` |
 | `mise bootstrap packages prune --manager omarchy-plugin` | `omarchy plugin remove <id> --yes`, only for plugins mise installed |
 
+Pruning recognizes outdated installations without checking the network. It refuses
+symlinks, unverified checkouts, uncommitted changes, stashes and commits on HEAD,
+local branches or tags that are not reachable from origin's tracking refs.
+
 Version pins are not supported; the installed version is the checkout's short commit.
 
 mise only knows installed and missing packages, so a plugin whose origin's default branch has

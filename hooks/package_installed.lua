@@ -7,7 +7,8 @@ function PLUGIN:PackageInstalled(ctx)
     local requested = {}
     for _, pkg in ipairs(ctx.packages) do
         local plugin = installed[omarchy.key(omarchy.url(pkg.name))]
-        if plugin then
+        -- Prune supplies a recorded version, not a "latest" request.
+        if plugin and pkg.version == nil then
             table.insert(requested, plugin)
         end
     end
@@ -15,7 +16,7 @@ function PLUGIN:PackageInstalled(ctx)
     local results = {}
     for _, pkg in ipairs(ctx.packages) do
         local plugin = installed[omarchy.key(omarchy.url(pkg.name))]
-        local current = plugin and not outdated[plugin.id]
+        local current = plugin and (pkg.version ~= nil or not outdated[plugin.id])
         table.insert(results, {
             name = pkg.name,
             state = current and "installed" or "missing",
